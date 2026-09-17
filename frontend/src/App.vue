@@ -1,7 +1,15 @@
 <script setup>
-import HelloWorld from './components/HelloWorld.vue'
+import Toast from "./components/common/Toast.vue";
+import { useToast } from './composables/useToast';
+const { toast, hideToast } = useToast()
 </script>
 
 <template>
-  <HelloWorld />
+  <Toast
+      :show="toast.show"
+      :message="toast.message"
+      :type="toast.type"
+      @close="hideToast()"
+  />
+  <router-view />
 </template>
