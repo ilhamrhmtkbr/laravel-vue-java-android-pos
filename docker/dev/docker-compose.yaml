@@ -1,0 +1,170 @@
+services:
+  pos-server:
+    image: nginx:1.28-alpine
+    container_name: pos-server
+    ports:
+      - "80:80"
+    volumes:
+      - type: bind
+        source: ./server/nginx-ngrok.conf
+        target: /etc/nginx/nginx.conf
+        read_only: true
+    depends_on:
+      pos-backend:
+        condition: service_started
+    networks:
+      - pos_net
+    restart: unless-stopped
+    mem_limit: 128m
+    mem_reservation: 64m
+    cpus: 0.25
+
+  pos-backend:
+    build:
+      context: ../../
+      dockerfile: docker/dev/backend/Dockerfile
+    image: dev-backend-api-pos:1
+    container_name: pos-backend
+    volumes:
+      - type: bind
+        source: ../../backend
+        target: /app
+    depends_on:
+      pos-db:
+        condition: service_healthy
+      pos-cache:
+        condition: service_healthy
+    networks:
+      - pos_net
+    expose:
+      - "8000"
+    restart: unless-stopped
+    mem_limit: 512m
+    mem_reservation: 256m
+    cpus: 0.50
+
+
+  pos-frontend:
+    image: node:24-alpine
+    container_name: pos-frontend
+    working_dir: /app
+    volumes:
+      - type: bind
+        source: ../../frontend
+        target: /app
+    depends_on:
+      pos-backend:
+        condition: service_started
+    networks:
+      - pos_net
+    ports:
+      - "5173:5173"
+    command:
+      - npm
+      - run
+      - dev
+      - --host
+      - 0.0.0.0
+    restart: unless-stopped
+    mem_limit: 512m
+    mem_reservation: 256m
+    cpus: 0.50
+
+
+  pos-db:
+    image: postgres:17-alpine
+    container_name: pos-db
+    environment:
+      POSTGRES_DB: pos
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: secret
+    volumes:
+      - type: volume
+        source: pos_data
+        target: /var/lib/postgresql/data
+      - type: bind
+        source: ./postgres/init
+        target: /docker-entrypoint-initdb.d
+        read_only: true
+      - type: tmpfs
+        target: /tmp
+        tmpfs:
+          size: 134217728
+    networks:
+      - pos_net
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U postgres -d pos"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    mem_limit: 512m
+    mem_reservation: 256m
+    cpus: 0.50
+
+
+  pos-cache:
+    image: redis:8-alpine
+    container_name: pos-cache
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+    volumes:
+      - type: volume
+        source: pos_cache_data
+        target: /data
+    networks:
+      - pos_net
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "redis-cli",
+          "ping"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+    mem_limit: 128m
+    mem_reservation: 64m
+    cpus: 0.25
+
+
+  ngrok:
+    image: ngrok/ngrok:3
+    container_name: pos-ngrok
+    depends_on:
+      pos-server:
+        condition: service_started
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN}
+    command:
+      - http
+      - pos-server:80
+    networks:
+      - pos_net
+    restart: unless-stopped
+    mem_limit: 128m
+    mem_reservation: 64m
+    cpus: 0.10
+
+volumes:
+  pos_data:
+    name: pos_data
+  pos_cache_data:
+    name: pos_cache_data
+  frontend_node_modules:
+    name: pos_frontend_node_modules
+
+networks:
+  pos_net:
+    name: pos_net
+    driver: bridge
