@@ -6,7 +6,7 @@ services:
       - "80:80"
     volumes:
       - type: bind
-        source: ./server/nginx-ngrok.conf
+        source: ./server/nginx.conf
         target: /etc/nginx/nginx.conf
         read_only: true
     depends_on:

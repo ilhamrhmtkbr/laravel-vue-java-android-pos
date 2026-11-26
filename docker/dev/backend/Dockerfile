@@ -30,7 +30,7 @@ RUN apt-get update && apt-get install -y \
     libwebp-dev \
     # Library development ImageMagick.
     # Dibutuhkan ketika PECL imagick akan di-install dan dikompilasi.
-    libimagickwand-dev \
+    libmagickwand-dev \
     # Digunakan untuk membuat archive ZIP.
     # Juga berguna untuk Composer/dependency yang membutuhkan ZIP.
     zip \
