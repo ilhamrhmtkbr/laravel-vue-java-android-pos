@@ -48,6 +48,8 @@ RUN apt-get update && apt-get install -y \
     # Dibutuhkan oleh PHP intl extension untuk operasi seperti
     # locale, formatting angka/tanggal, collation, dan Unicode.
     libicu-dev \
+    # Untuk Postgresql
+    libpq-dev \
     # Library development untuk ZIP.
     # Dibutuhkan saat PHP ZIP extension dikompilasi.
     libzip-dev \
