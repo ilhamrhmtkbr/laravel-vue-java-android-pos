@@ -1,0 +1,228 @@
+# Laravel Vue Java Android POS
+
+A Point of Sale (POS) application designed to support retail business operations, including product management, inventory, sales transactions, and reporting.
+
+## Tech Stack
+
+- **Backend:** Laravel (REST API)
+- **Frontend:** Vue.js + Tailwind CSS
+- **Mobile:** Android Native (Java)
+- **Database:** PostgreSQL
+- **Cache:** Redis
+- **Infrastructure:** Docker, Docker Compose, Nginx
+
+## Requirements
+
+Pastikan perangkat sudah memiliki:
+
+- Git
+- Docker Engine
+- Docker Compose V2
+- Android Studio (untuk pengembangan aplikasi Android)
+
+Pastikan Docker berjalan sebelum melanjutkan instalasi.
+
+## Getting Started
+
+### 1. Clone Repository
+
+```bash
+git clone <repository-url>
+cd laravel-vue-java-android-pos
+```
+
+### 2. Environment Configuration
+
+Salin file environment example sesuai kebutuhan masing-masing aplikasi.
+
+**Backend (Laravel)**
+
+```bash
+cp backend/.env.example backend/.env
+```
+
+**Frontend (Vue)**
+
+```bash
+cp frontend/.env.example frontend/.env
+```
+
+Sesuaikan konfigurasi environment dengan service yang tersedia di Docker Compose.
+
+Contoh konfigurasi frontend:
+
+```env
+VITE_API_URL=http://localhost:8000/api
+```
+
+Untuk backend, pastikan konfigurasi database dan Redis mengarah ke nama service Docker Compose, bukan `localhost`.
+
+Contoh konfigurasi:
+
+```env
+DB_CONNECTION=pgsql
+DB_HOST=<database-service>
+DB_PORT=5432
+DB_DATABASE=<database-name>
+DB_USERNAME=<database-username>
+DB_PASSWORD=<database-password>
+
+REDIS_HOST=<redis-service>
+REDIS_PORT=6379
+```
+
+### 3. Build and Run Application
+
+Jalankan seluruh service menggunakan Docker Compose:
+
+```bash
+docker compose up -d --build
+```
+
+Perintah tersebut akan membangun image yang diperlukan dan menjalankan service di background.
+
+Periksa status container:
+
+```bash
+docker compose ps
+```
+
+Untuk melihat seluruh service yang tersedia:
+
+```bash
+docker compose config --services
+```
+
+### 4. Application Initialization
+
+Setelah container berjalan, lakukan inisialisasi Laravel jika belum ditangani secara otomatis oleh Docker entrypoint.
+
+Generate application key:
+
+```bash
+docker compose exec <backend-service> php artisan key:generate
+```
+
+Jalankan database migration:
+
+```bash
+docker compose exec <backend-service> php artisan migrate
+```
+
+Jika project menyediakan database seeder:
+
+```bash
+docker compose exec <backend-service> php artisan db:seed
+```
+
+### 5. Access Application
+
+Setelah seluruh service berhasil berjalan, akses aplikasi melalui alamat yang dikonfigurasi pada Docker Compose.
+
+| Application | URL |
+|---|---|
+| Backend API | http://localhost:8000 |
+| Frontend | Sesuaikan dengan konfigurasi port Docker Compose |
+
+### 6. Android Application
+
+Aplikasi Android dikembangkan menggunakan Android Studio dan Java.
+
+Untuk menjalankannya:
+
+1. Buka folder Android project menggunakan Android Studio.
+2. Tunggu proses Gradle Sync selesai.
+3. Sesuaikan konfigurasi base URL API.
+4. Jalankan aplikasi menggunakan emulator atau perangkat Android.
+
+Pastikan alamat API dapat diakses dari emulator atau perangkat yang digunakan.
+
+### 7. Useful Docker Commands
+
+**Start services**
+
+```bash
+docker compose up -d
+```
+
+**Stop services**
+
+```bash
+docker compose down
+```
+
+**Rebuild containers**
+
+```bash
+docker compose up -d --build
+```
+
+**View running containers**
+
+```bash
+docker compose ps
+```
+
+**View logs**
+
+```bash
+docker compose logs -f
+```
+
+**View specific service logs**
+
+```bash
+docker compose logs -f <service-name>
+```
+
+**Access backend container**
+
+```bash
+docker compose exec <backend-service> sh
+```
+
+**Stop containers and remove volumes**
+
+```bash
+docker compose down -v
+```
+
+> Warning: `docker compose down -v` akan menghapus volume terkait, termasuk data database yang tersimpan di dalamnya.
+
+## Troubleshooting
+
+### Container fails to start
+
+Periksa log service:
+
+```bash
+docker compose logs -f
+```
+
+Pastikan konfigurasi environment sudah sesuai.
+
+### Database connection error
+
+Pastikan:
+
+- Container database berjalan.
+- DB_HOST menggunakan nama service database.
+- Kredensial database sesuai.
+- Database sudah tersedia.
+
+### Frontend cannot connect to API
+
+Pastikan:
+
+- Backend API berjalan.
+- `VITE_API_URL` mengarah ke alamat API yang benar.
+- Port API sudah diekspos dengan benar.
+- Konfigurasi CORS dan cookie sudah sesuai.
+
+## Development Notes
+
+- Gunakan Docker Compose untuk menjalankan environment lokal.
+- Jangan commit file `.env` yang berisi credentials.
+- Gunakan `.env.example` sebagai template konfigurasi.
+- Pastikan database migration tersedia sebelum menjalankan aplikasi.
+- Perubahan konfigurasi environment frontend mungkin memerlukan rebuild container.

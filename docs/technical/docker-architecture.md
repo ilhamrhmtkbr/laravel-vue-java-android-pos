@@ -6,7 +6,7 @@
 
 ## 1. Prinsip Desain Containerization
 
-1. **Satu container, satu tanggung jawab** — tidak menggabungkan Nginx, PHP-FPM, dan PostgreSQL dalam satu container (kecuali untuk mode development all-in-one sederhana jika benar-benar diperlukan demo cepat).
+1. **Satu container, satu tanggung jawab** — tidak menggabungkan Nginx, PHP-CLI, dan PostgreSQL dalam satu container (kecuali untuk mode development all-in-one sederhana jika benar-benar diperlukan demo cepat).
 2. **Image production seminimal mungkin (multi-stage build)** — dependency development (Xdebug, dll) tidak ikut masuk ke image production.
 3. **Konfigurasi via environment variable**, bukan hardcoded di dalam image — image yang sama dapat dipakai di development, staging, maupun production hanya dengan mengubah environment variable.
 4. **Container tidak menyimpan state penting** — data persisten (database, file upload) selalu menggunakan Docker Volume atau storage eksternal (S3), bukan disimpan di filesystem container yang bersifat sementara.
@@ -15,14 +15,14 @@
 
 ## 2. Struktur Container per Komponen
 
-| Container | Image Dasar | Tanggung Jawab |
-|---|---|---|
-| `nginx` | `nginx:1.25-alpine` | Reverse proxy, static asset serving (build Vue) |
-| `app` (Laravel) | `php:8.3-fpm-alpine` (custom) | Menjalankan PHP-FPM untuk Laravel API |
+| Container | Image Dasar             | Tanggung Jawab |
+|---|-------------------------|---|
+| `nginx` | `nginx:1.25-alpine`     | Reverse proxy, static asset serving (build Vue) |
+| `app` (Laravel) | `php:8.4-cli` (custom)  | Menjalankan PHP-CLI untuk Laravel API |
 | `queue-worker` | Sama dengan image `app` | Menjalankan `php artisan queue:work` |
 | `scheduler` | Sama dengan image `app` | Menjalankan `php artisan schedule:run` (via cron) |
-| `postgres` | `postgres:16-alpine` | Database utama |
-| `redis` | `redis:7-alpine` | Cache, session, queue broker |
+| `postgres` | `postgres:16-alpine`    | Database utama |
+| `redis` | `redis:7-alpine`        | Cache, session, queue broker |
 
 **Alasan menggunakan image `app` yang sama untuk `queue-worker` dan `scheduler`:** Ketiganya menjalankan kode Laravel yang identik, hanya berbeda command yang dijalankan — menggunakan image yang sama menghindari duplikasi build dan memastikan konsistensi versi kode antar proses.
 
@@ -31,28 +31,91 @@
 ## 3. Dockerfile Backend (Multi-Stage Build)
 
 ```dockerfile
-# Stage 1: Build dependencies (composer)
-FROM composer:2 AS composer-build
+FROM php:8.4-cli AS php-base
 WORKDIR /app
-COPY composer.json composer.lock ./
-RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist
 
-# Stage 2: Production image
-FROM php:8.3-fpm-alpine AS production
-RUN apk add --no-cache postgresql-dev libzip-dev \
-    && docker-php-ext-install pdo_pgsql zip opcache
+RUN apt-get update && apt-get install -y \
+    bash \
+    git \
+    curl \
+    libpng-dev \
+    libjpeg-dev \
+    libfreetype6-dev \
+    libwebp-dev \
+    libmagickwand-dev \
+    zip \
+    unzip \
+    libssl-dev \
+    libcurl4-openssl-dev \
+    libicu-dev \
+    libzip-dev \
+    libonig-dev \
+    libxml2-dev \
+    && docker-php-ext-configure gd \
+        --with-freetype \
+        --with-jpeg \
+        --with-webp \
+    && docker-php-ext-install \
+        pdo_pgsql \
+        mbstring \
+        bcmath \
+        gd \
+        zip \
+        opcache \
+        pcntl \
+        sockets \
+    && pecl install imagick redis \
+    && docker-php-ext-enable imagick redis \
+    && apt-get autoremove -y \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
 
-# Menjalankan sebagai non-root user (lihat security-design.md)
-RUN addgroup -g 1000 appgroup && adduser -u 1000 -G appgroup -D appuser
 
-WORKDIR /var/www/html
-COPY --from=composer-build /app/vendor ./vendor
-COPY . .
-RUN composer dump-autoload --optimize
+FROM php-base AS composer-build
+WORKDIR /app
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+COPY backend/composer.json backend/composer.lock ./
+RUN composer install --no-dev --no-scripts --prefer-dist --optimize-autoloader
 
-USER appuser
-EXPOSE 9000
-CMD ["php-fpm"]
+FROM php-base AS production
+
+WORKDIR /app
+
+RUN if ! id -u ilhamrhmtkbr > /dev/null 2>&1; then \
+        groupadd -g 1000 ilhamrhmtkbr && \
+        useradd \
+            -u 1000 \
+            -g ilhamrhmtkbr \
+            -m \
+            -s /bin/bash \
+            ilhamrhmtkbr; \
+    fi
+
+COPY backend/ /app/
+COPY --from=composer-build /app/vendor /app/vendor
+
+RUN mkdir -p \
+        /app/storage/app/public \
+        /app/storage/framework/views \
+        /app/storage/framework/cache \
+        /app/storage/framework/sessions \
+        /app/storage/logs \
+        /app/bootstrap/cache \
+    && chown -R ilhamrhmtkbr:ilhamrhmtkbr \
+        /app \
+    && chmod -R 755 \
+        /app \
+    && chmod -R 775 \
+        /app/storage \
+        /app/bootstrap/cache
+
+COPY docker/prod/backend/php.ini /usr/local/etc/php/conf.d/99-custom.ini
+
+USER ilhamrhmtkbr
+
+RUN php artisan optimize
+
+CMD ["php", "artisan", "serve", "--host=0.0.0.0", "--port=8000"]
 ```
 
 **Alasan multi-stage build:** Tahap `composer-build` yang membutuhkan tools composer lengkap **tidak ikut terbawa** ke image final — image production hanya berisi kode aplikasi dan dependency runtime, menghasilkan image yang lebih kecil dan permukaan serangan yang lebih sempit (sejalan dengan prinsip *least privilege* pada [`security-design.md`](security-design.md)).
@@ -117,44 +180,176 @@ volumes:
 ## 5. Docker Compose — Production
 
 ```yaml
-version: "3.8"
 services:
-  nginx:
-    image: pos-registry/nginx:${IMAGE_TAG}
-    restart: always
-    ports: ["443:443"]
+  pos-server:
+    image: nginx:1.28-alpine
+    container_name: pos-server
+    ports:
+      - "80:80"
     volumes:
-      - ./ssl:/etc/nginx/ssl:ro
-    depends_on: [app]
+      - type: bind
+        source: ./server/nginx-ngrok.conf
+        target: /etc/nginx/nginx.conf
+        read_only: true
+    depends_on:
+      pos-backend:
+        condition: service_started
+    networks:
+      - pos_net
+    restart: unless-stopped
+    mem_limit: 128m
+    mem_reservation: 64m
+    cpus: 0.25
 
-  app:
-    image: pos-registry/app:${IMAGE_TAG}
-    restart: always
+  pos-backend:
+    build:
+      context: ../../
+      dockerfile: docker/dev/backend/Dockerfile
+    image: dev-backend-api-pos:1
+    container_name: pos-backend
+    volumes:
+      - type: bind
+        source: ../../backend
+        target: /app
+    depends_on:
+      pos-db:
+        condition: service_healthy
+      pos-cache:
+        condition: service_healthy
+    networks:
+      - pos_net
+    expose:
+      - "8000"
+    restart: unless-stopped
+    mem_limit: 512m
+    mem_reservation: 256m
+    cpus: 0.50
+
+
+  pos-frontend:
+    image: node:24-alpine
+    container_name: pos-frontend
+    working_dir: /app
+    volumes:
+      - type: bind
+        source: ../../frontend
+        target: /app
+    depends_on:
+      pos-backend:
+        condition: service_started
+    networks:
+      - pos_net
+    ports:
+      - "5173:5173"
+    command:
+      - npm
+      - run
+      - dev
+      - --host
+      - 0.0.0.0
+    restart: unless-stopped
+    mem_limit: 512m
+    mem_reservation: 256m
+    cpus: 0.50
+
+
+  pos-db:
+    image: postgres:17-alpine
+    container_name: pos-db
     environment:
-      - APP_ENV=production
-      - DB_HOST=${DB_HOST}          # dari secret, bukan hardcoded (lihat security-design.md)
-      - REDIS_HOST=${REDIS_HOST}
-    # Tidak ada bind mount — image bersifat immutable di production
-
-  queue-worker:
-    image: pos-registry/app:${IMAGE_TAG}
-    restart: always
-    command: php artisan queue:work --tries=3 --max-jobs=1000
-    deploy:
-      replicas: 2   # dapat diskalakan sesuai beban queue
-
-  postgres:
-    image: postgres:16-alpine
-    restart: always
+      POSTGRES_DB: pos
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: secret
     volumes:
-      - /mnt/ebs-data/postgres:/var/lib/postgresql/data   # EBS volume terpisah, bukan container-local
-    # Tidak expose port ke luar — hanya diakses via internal network (lihat deployment-architecture.md)
+      - type: volume
+        source: pos_data
+        target: /var/lib/postgresql/data
+      - type: bind
+        source: ./postgres/init
+        target: /docker-entrypoint-initdb.d
+        read_only: true
+      - type: tmpfs
+        target: /tmp
+        tmpfs:
+          size: 134217728
+    networks:
+      - pos_net
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U postgres -d pos"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    mem_limit: 512m
+    mem_reservation: 256m
+    cpus: 0.50
 
-  redis:
-    image: redis:7-alpine
-    restart: always
+
+  pos-cache:
+    image: redis:8-alpine
+    container_name: pos-cache
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
     volumes:
-      - /mnt/ebs-data/redis:/data
+      - type: volume
+        source: pos_cache_data
+        target: /data
+    networks:
+      - pos_net
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "redis-cli",
+          "ping"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+    mem_limit: 128m
+    mem_reservation: 64m
+    cpus: 0.25
+
+
+  ngrok:
+    image: ngrok/ngrok:3
+    container_name: pos-ngrok
+    depends_on:
+      pos-server:
+        condition: service_started
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN}
+    command:
+      - http
+      - pos-server:80
+    networks:
+      - pos_net
+    restart: unless-stopped
+    mem_limit: 128m
+    mem_reservation: 64m
+    cpus: 0.10
+
+volumes:
+  pos_data:
+    name: pos_data
+  pos_cache_data:
+    name: pos_cache_data
+  frontend_node_modules:
+    name: pos_frontend_node_modules
+
+networks:
+  pos_net:
+    name: pos_net
+    driver: bridge
 ```
 
 **Perbedaan kunci Development vs Production:**
