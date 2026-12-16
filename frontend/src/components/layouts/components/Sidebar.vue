@@ -46,12 +46,17 @@ const showSidebarClass = computed(() =>
 
 const route = useRoute()
 
+const isRouteActive = (to) => {
+  return route.path === to ||
+      (to !== '/' && route.path.startsWith(`${to}/`))
+}
+
 const sidebarLinkActive = (to) => {
-  return route?.path.includes(to) ? 'text-secondary font-medium bg-transbg' : ''
+  return isRouteActive(to) ? 'text-secondary font-medium bg-transbg' : ''
 }
 
 const sidebarLinkActiveSvg = (to) => {
-  return route?.path.includes(to) ? 'fill-secondary' : ''
+  return isRouteActive(to) ? 'fill-secondary' : ''
 }
 
 const isSublinksActive = (links) => {

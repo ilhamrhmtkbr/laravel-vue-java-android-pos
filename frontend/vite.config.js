@@ -89,6 +89,14 @@ export default defineConfig(({ mode, command }) => {
       chunkSizeWarningLimit: 1000
     },
 
+    test:{
+      globals: false, // explicit imports
+      environment: 'jsdom', // Simulasi DOM
+      clearMocks:true,
+      css: true,
+      restoreMocks: true
+    },
+
     // Environment variables prefix
     envPrefix: ['VITE_'],
 

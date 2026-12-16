@@ -1,19 +1,25 @@
-import { useApi } from "@/composables/useApi";
-
-const api = useApi();
+import {
+    client,
+    logout as logoutRequest,
+    resetSessionState
+} from '@/api/client.js'
 
 export async function login(data) {
-    return await api.post("/auth/login", data);
+    const response = await client.post("/auth/login", data);
+
+    resetSessionState();
+
+    return response;
 }
 
 export async function register(data) {
-    return await api.post("/auth/register", data);
+    return client.post("/auth/register", data);
 }
 
 export async function me() {
-    return await api.get("/auth/me");
+    return client.get("/auth/me");
 }
 
 export async function logout() {
-    return await api.post("/auth/logout");
+    return logoutRequest();
 }

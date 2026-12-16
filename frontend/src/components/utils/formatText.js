@@ -23,7 +23,7 @@ export const removeUnderscoreAndCapitalize = (str) => {
  * Contoh: "status_pembayaran" -> "Status pembayaran"
  */
 export const capitalizeFirstOnly = (str) => {
-    if (!str) return ''
+    if (!str || typeof str !== 'string') return ''
     const cleanStr = str.replace(/[_-]/g, ' ')
     return cleanStr.charAt(0).toUpperCase() + cleanStr.slice(1).toLowerCase()
 }

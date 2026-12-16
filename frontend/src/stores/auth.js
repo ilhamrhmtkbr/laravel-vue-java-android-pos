@@ -72,7 +72,7 @@ export const useAuthStore = defineStore('auth', {
       try{
         const {data} = await logout();
         this.user = null
-        this.roles = null
+        this.role = null
         this.isAuthenticated = false
         this.message = data.message
       } catch ({response}) {
